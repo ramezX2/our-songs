@@ -164,6 +164,25 @@ function ytSearch(q) {
   }).catch(() => null);
 }
 
+async function translateClaude(texts) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({
+      model: AI_MODEL,
+      max_tokens: 8000,
+      system: 'ترجم كل سطر من كلمات أغنية إنجليزي إلى عربية طبيعية تحافظ على المعنى والإحساس. رد بمصفوفة JSON فقط، بنفس عدد العناصر ونفس الترتيب، بدون أي كلام قبلها أو بعدها.',
+      messages: [{ role: 'user', content: JSON.stringify(texts) }]
+    }),
+    signal: AbortSignal.timeout(45000)
+  });
+  const j = await r.json();
+  const t = (j.content || []).map(c => c.text || '').join('');
+  const arr = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
+  if (!Array.isArray(arr) || arr.length !== texts.length) throw new Error('bad translation');
+  return arr.map(x => String(x || '').trim());
+}
+
 function ruleBased(cmd) {
   const c = cmd.trim();
   const n = c.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
@@ -341,6 +360,9 @@ async function translateOne(line) {
 
 async function translateLines(lines) {
   const texts = lines.map(l => l.en);
+  if (AI_KEY) {
+    try { return await translateClaude(texts); } catch (e) {}
+  }
   const result = new Array(texts.length).fill('');
   let i = 0;
   let fails = 0;
@@ -422,6 +444,19 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/time') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
     res.end(String(Date.now()));
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/tr-test') {
+    const wrap = p => p.then(r => ({ ok: true, r }), e => ({ ok: false, e: String(e) }));
+    Promise.all([
+      wrap(translateChunk(['hello world', 'good night'])),
+      wrap(getJson(MYMEMORY_URL + '?langpair=en|ar&q=hello').then(j => j.responseData && j.responseData.translatedText)),
+      AI_KEY ? wrap(translateClaude(['hello world', 'good night'])) : Promise.resolve('no api key')
+    ]).then(a => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ google: a[0], mymemory: a[1], claude: a[2] }, null, 2));
+    });
     return;
   }
 
