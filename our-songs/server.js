@@ -13,6 +13,7 @@ function getRoom(code) {
       clients: new Set(),
       state: { videoId: null, title: '', playing: false, position: 0, ts: Date.now(), seq: 0 },
       queue: [],
+      chat: [],
       last: Date.now()
     };
     rooms.set(code, r);
@@ -76,6 +77,17 @@ function handleAction(room, body, clientId) {
     broadcast(room, 'heart', { by: clientId, who });
     return;
   }
+  if (body.type === 'chat') {
+    const text = String(body.text || '').trim().slice(0, 300);
+    if (!text) return;
+    postChat(room, { by: clientId, who, text });
+    if (/^[:：]/.test(text)) runAi(room, text.replace(/^[:：]\s*/, '')).catch(() => {});
+    return;
+  }
+  if (body.type === 'typing') {
+    broadcast(room, 'typing', { by: clientId, who });
+    return;
+  }
   if (body.type === 'note') {
     broadcast(room, 'note', { by: clientId, who, text: String(body.text || '').slice(0, 60) });
     return;
@@ -123,6 +135,103 @@ function handleAction(room, body, clientId) {
     return;
   }
   pushState(room);
+}
+
+function postChat(room, m) {
+  const msg = { id: Math.random().toString(36).slice(2, 9), by: m.by, who: m.who, text: m.text, ts: Date.now() };
+  room.chat.push(msg);
+  if (room.chat.length > 40) room.chat.shift();
+  broadcast(room, 'chat', msg);
+}
+
+const AI_KEY = process.env.ANTHROPIC_API_KEY || '';
+const AI_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
+
+function ytSearch(q) {
+  return fetch('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9',
+      Cookie: 'CONSENT=YES+1; SOCS=CAI'
+    },
+    signal: AbortSignal.timeout(8000)
+  }).then(r => r.text()).then(t => {
+    const m = t.match(/"videoRenderer":\{"videoId":"([\w-]{11})"[\s\S]*?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/);
+    if (!m) return null;
+    let title = m[2];
+    try { title = JSON.parse('"' + title + '"'); } catch (e) {}
+    return { videoId: m[1], title: cleanTitle(title) };
+  }).catch(() => null);
+}
+
+function ruleBased(cmd) {
+  const c = cmd.trim();
+  const n = c.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  const rest = m => c.slice(n.length - m[1].length).trim();
+  let m = n.match(/^(?:ضيف|اضف|حط|add)\s+(?:اغني[هة]|song)?\s*(.+)$/i);
+  if (m) return { action: 'add', query: rest(m) };
+  m = n.match(/^(?:شغل|play)\s+(?:اغني[هة]|song)?\s*(.+)$/i);
+  if (m) return { action: 'play_now', query: rest(m) };
+  if (/(التاليه|اللي بعدها|الجايه|next|skip|تخطي)/i.test(n)) return { action: 'next' };
+  if (/(وقف|pause|اسكت|استني)/i.test(n)) return { action: 'pause' };
+  if (/(كمل|resume|continue)/i.test(n)) return { action: 'resume' };
+  return { action: 'chat', reply: 'مش فاهم قصدك. جرّب: "ضيف أغنية كذا" أو "شغل كذا" أو "الأغنية اللي بعدها".' };
+}
+
+async function aiInterpret(cmd, room) {
+  if (AI_KEY) {
+    try {
+      const sys = 'أنت مساعد داخل غرفة موسيقى لشخصين اسمهم فافي وزوزو، بتتحكم في مشغل يوتيوب مشترك. رد بـ JSON فقط، بدون أي كلام قبله أو بعده، بالشكل: {"action":"add|play_now|next|pause|resume|chat","query":"اسم الأغنية والفنان للبحث في يوتيوب","reply":"رد قصير ودافي بالعامية المصرية"}. add يعني ضيف للبلاي ليست، play_now يعني شغلها فورًا، chat يعني كلام عادي من غير تحكم. الأغنية الشغالة حاليًا: ' + (room.state.title || 'مفيش');
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: AI_MODEL, max_tokens: 300, system: sys, messages: [{ role: 'user', content: cmd }] }),
+        signal: AbortSignal.timeout(15000)
+      });
+      const j = await r.json();
+      const txt = (j.content || []).map(c => c.text || '').join('');
+      const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+      if (o && o.action) return o;
+    } catch (e) {}
+  }
+  return ruleBased(cmd);
+}
+
+async function runAi(room, cmd) {
+  const now = Date.now();
+  room.aiTimes = (room.aiTimes || []).filter(t => now - t < 10 * 60 * 1000);
+  if (room.aiTimes.length >= 20) {
+    postChat(room, { by: 'ai', who: 'ai', text: 'استنوا شوية وجرّبوا تاني.' });
+    return;
+  }
+  room.aiTimes.push(now);
+  if (!cmd) {
+    postChat(room, { by: 'ai', who: 'ai', text: 'قولي أعمل إيه، مثلًا: ": ضيف أغنية كذا"' });
+    return;
+  }
+  broadcast(room, 'typing', { by: 'ai', who: 'ai' });
+  const o = await aiInterpret(cmd.slice(0, 300), room);
+  let reply = String(o.reply || '').slice(0, 200);
+  if (o.action === 'add' || o.action === 'play_now') {
+    const q = String(o.query || '').slice(0, 150);
+    const v = q ? await ytSearch(q) : null;
+    if (!v) {
+      reply = 'مش لاقي الأغنية دي في يوتيوب. جرّب اسم تاني أو ابعت لينك.';
+    } else {
+      handleAction(room, { type: o.action === 'add' ? 'queue_add' : 'load', videoId: v.videoId, title: v.title }, 'ai');
+      reply = (o.action === 'add' ? 'ضفتلكم: ' : 'شغلتلكم: ') + v.title;
+    }
+  } else if (o.action === 'next') {
+    handleAction(room, { type: 'next' }, 'ai');
+    reply = reply || 'تمام، الأغنية اللي بعدها';
+  } else if (o.action === 'pause') {
+    handleAction(room, { type: 'pause' }, 'ai');
+    reply = reply || 'وقفتها';
+  } else if (o.action === 'resume') {
+    handleAction(room, { type: 'play' }, 'ai');
+    reply = reply || 'كمّلت';
+  }
+  postChat(room, { by: 'ai', who: 'ai', text: reply || 'تحت أمرك' });
 }
 
 function readBody(req, cb) {
@@ -350,6 +459,7 @@ const server = http.createServer((req, res) => {
     const client = { res, id: url.searchParams.get('client') || '' };
     room.clients.add(client);
     send(res, 'state', publicState(room));
+    send(res, 'chatlog', room.chat);
     broadcast(room, 'presence', { count: room.clients.size });
     const keep = setInterval(() => res.write(': ping\n\n'), 20000);
     req.on('close', () => {
