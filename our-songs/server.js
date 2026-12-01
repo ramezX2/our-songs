@@ -71,8 +71,13 @@ function handleAction(room, body, clientId) {
   const now = Date.now();
   const pos = Number.isFinite(body.position) && body.position >= 0 ? body.position : null;
 
+  const who = body.who === 'fafy' || body.who === 'zozo' ? body.who : '';
   if (body.type === 'heart') {
-    broadcast(room, 'heart', { by: clientId });
+    broadcast(room, 'heart', { by: clientId, who });
+    return;
+  }
+  if (body.type === 'note') {
+    broadcast(room, 'note', { by: clientId, who, text: String(body.text || '').slice(0, 60) });
     return;
   }
   if (body.type === 'load') {
