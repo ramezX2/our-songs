@@ -253,7 +253,7 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
       <div class="notes" id="notes"></div>
 
       <div class="card lyrics-card">
-        <h2>الكلمات والترجمة</h2>
+        <h2>الكلمات والترجمة <small id="trStatus" class="muted" style="font-weight:400;font-size:12px"></small></h2>
         <div id="lyrics" class="lyrics-box"><div class="status">الكلمات هتظهر هنا لما تشغلوا أغنية.</div></div>
       </div>
 
@@ -410,37 +410,60 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
       .then(function (r) { return r.json(); })
       .then(function (j) { return j[0].map(function (s) { return s[0]; }).join(''); });
   }
+  function setTrStatus(t) { var el = $('trStatus'); if (el) el.textContent = t; }
+  function mm(line) {
+    return fetch('https://api.mymemory.translated.net/get?langpair=en|ar&q=' + encodeURIComponent(line.slice(0, 450)))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var t = (j.responseData && j.responseData.translatedText) || '';
+        if (!t || /MYMEMORY WARNING|QUERY LENGTH|INVALID/i.test(t)) throw new Error('mm');
+        return t;
+      });
+  }
+  function one(line) {
+    return gtx(line).then(function (t) { if (!t) throw new Error('empty'); return t; }).catch(function () { return mm(line); });
+  }
   function clientTranslate(videoId) {
-    var chunks = [], cur = [], size = 0;
-    lyricLines.forEach(function (l, i) {
-      if (l.ar) return;
-      var n = l.en.length + 1;
+    var todo = [];
+    lyricLines.forEach(function (l, i) { if (!l.ar) todo.push(i); });
+    if (!todo.length) return;
+    var chunks = [], cur = [], size = 0, ok = 0;
+    todo.forEach(function (i) {
+      var n = lyricLines[i].en.length + 1;
       if (cur.length && size + n > 700) { chunks.push(cur); cur = []; size = 0; }
       cur.push(i); size += n;
     });
     if (cur.length) chunks.push(cur);
+    setTrStatus('بنترجم...');
     var p = Promise.resolve();
     chunks.forEach(function (ch) {
       p = p.then(function () {
         if (lyricsFor !== videoId) return;
         return gtx(ch.map(function (i) { return lyricLines[i].en; }).join('\n')).then(function (txt) {
           var out = txt.replace(/\n+$/, '').split('\n');
-          if (out.length === ch.length) { ch.forEach(function (i, k) { setAr(i, out[k].trim()); }); return; }
+          if (out.length !== ch.length) throw new Error('mismatch');
+          ch.forEach(function (i, k) { setAr(i, out[k].trim()); ok++; });
+        }).catch(function () {
           var q = Promise.resolve();
           ch.forEach(function (i) {
             q = q.then(function () {
               if (lyricsFor !== videoId) return;
-              return gtx(lyricLines[i].en).then(function (t) { setAr(i, t.trim()); }).catch(function () {});
+              return one(lyricLines[i].en).then(function (t) { setAr(i, t.trim()); ok++; }).catch(function (e) { console.warn('translate failed', e); });
             });
           });
           return q;
-        }).catch(function () {});
+        });
       });
+    });
+    p.then(function () {
+      if (lyricsFor !== videoId) return;
+      setTrStatus(ok ? '' : 'الترجمة مش شغالة دلوقتي');
     });
   }
 
   function loadLyrics(videoId, title, dur) {
     lyricsFor = videoId;
+    setTrStatus('');
     lyricsStatus('بندوّر على الكلمات...');
     var url = '/lyrics?id=' + encodeURIComponent(videoId) + '&title=' + encodeURIComponent(title || '') +
       '&dur=' + Math.round(dur || 0);
