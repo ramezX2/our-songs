@@ -150,6 +150,23 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
 .qhead h2 { margin: 0; }
 .qhead button { background: none; border: 0; color: var(--muted); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .sweet.in { animation: none; } }
+
+.brand .names { font-size: 34px; }
+.presence { justify-content: center; }
+.duo { display: flex; align-items: center; gap: 6px; direction: ltr; }
+.av { width: 42px; height: 42px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface-2); color: var(--muted);
+  font-weight: 800; font-size: 18px; display: grid; place-items: center; transition: all .3s; padding: 0; }
+.av.on { border-color: var(--ok); color: #fff; box-shadow: 0 0 0 4px rgba(127,214,164,.18); }
+.av.me { background: linear-gradient(135deg, #ff9ab3, #e0476f); border-color: transparent; color: #2a0d18; }
+.av.me.on { box-shadow: 0 0 0 4px rgba(127,214,164,.3); }
+.av.ask { animation: ask 1.6s ease-in-out infinite; }
+@keyframes ask { 50% { border-color: var(--rose); } }
+.duo-h { width: 18px; height: 18px; color: var(--rose); }
+.notes { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.notes::-webkit-scrollbar { display: none; }
+.notes button { white-space: nowrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font-size: 14px; }
+.notes button:active { background: var(--rose); color: #2a0d18; }
+.sweet b { display: block; color: var(--rose); font-size: 13px; font-weight: 800; margin-bottom: 2px; }
 </style>
 </head>
 <body>
@@ -182,9 +199,10 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
     <div class="wrap">
       <header class="top">
         <div class="brand"><span class="names">fafy <em>and</em> zozo</span><small>أغانينا</small></div>
-        <div class="presence"><span id="dot" class="dot"></span><span id="presenceText">بيتصل...</span></div>
+        <div class="duo"><button type="button" class="av" id="avF" aria-label="أنا فافي">F</button><svg class="duo-h"><use href="#i-heart"/></svg><button type="button" class="av" id="avZ" aria-label="أنا زوزو">Z</button></div>
       </header>
 
+      <div class="presence"><span id="presenceText">بيتصل...</span></div>
       <p class="sweet"></p>
 
       <div class="stage">
@@ -213,6 +231,8 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
           <button id="next" class="round" aria-label="الأغنية اللي بعدها"><svg style="transform: scaleX(-1)"><use href="#i-next"/></svg></button>
         </div>
       </div>
+
+      <div class="notes" id="notes"></div>
 
       <div class="card lyrics-card">
         <h2>الكلمات والترجمة</h2>
@@ -549,12 +569,25 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
     });
     es.addEventListener('presence', function (e) {
       var n = JSON.parse(e.data).count;
-      $('dot').className = 'dot' + (n > 1 ? ' on' : '');
-      $('presenceText').textContent = n > 1 ? 'انتوا الاتنين هنا' : 'انت لوحدك لسه';
+      if (n > 1 && online === 1) { burst(); toast((NAME[other()] || 'حبيبك') + ' دخل الغرفة'); }
+      online = n;
+      paintDuo();
+      $('presenceText').textContent = n > 1 ? 'انتوا الاتنين هنا' : 'انت لوحدك لسه، أول ما التاني يدخل هتعرف';
     });
-    es.addEventListener('heart', function () { floatHeart(); });
+    es.addEventListener('heart', function (e) {
+      floatHeart();
+      var d = JSON.parse(e.data);
+      if (d.by !== me && NAME[d.who]) toast(NAME[d.who] + ' بعتلك قلب');
+    });
+    es.addEventListener('note', function (e) {
+      var d = JSON.parse(e.data);
+      if (d.by === me) return;
+      burst();
+      toast((NAME[d.who] ? NAME[d.who] + ': ' : '') + d.text);
+    });
     es.onerror = function () {
-      $('dot').className = 'dot';
+      online = 0;
+      paintDuo();
       $('presenceText').textContent = 'بيحاول يتصل...';
     };
     es.onopen = syncClock;
@@ -618,7 +651,7 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
     act(st.playing ? 'pause' : 'play', { position: player.getCurrentTime() });
   });
   $('next').addEventListener('click', function () { act('next'); });
-  $('heart').addEventListener('click', function () { act('heart'); });
+  $('heart').addEventListener('click', function () { act('heart', { who: who }); });
   $('tap').addEventListener('click', function () {
     if (!ready || !st) return;
     player.seekTo(expected(), true);
@@ -672,34 +705,82 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
     }
   });
 
+  var NAME = { fafy: 'فافي', zozo: 'زوزو' };
+  var who = '';
+  try { who = localStorage.getItem('who') || ''; } catch (e) {}
+  var online = 0;
+  function other() { return who === 'fafy' ? 'zozo' : who === 'zozo' ? 'fafy' : ''; }
+  function paintDuo() {
+    [['fafy', 'avF'], ['zozo', 'avZ']].forEach(function (p) {
+      var el = $(p[1]), mine = who === p[0];
+      el.className = 'av' + (online > 1 || mine ? ' on' : '') + (mine ? ' me' : '') + (!who ? ' ask' : '');
+    });
+  }
+  [['fafy', 'avF'], ['zozo', 'avZ']].forEach(function (p) {
+    $(p[1]).addEventListener('click', function () {
+      who = p[0];
+      try { localStorage.setItem('who', who); } catch (e) {}
+      paintDuo(); showSweet();
+      toast('أهلا يا ' + NAME[who] + ' ' + String.fromCodePoint(0x1F90D));
+    });
+  });
+  function burst() { for (var i = 0; i < 6; i++) setTimeout(floatHeart, i * 170); }
+
+  var NOTES = ['وحشتني 🥺', 'بحبك', 'نفس الأغنية تاني؟', 'تعالى نرقص 💃', 'ضحكتك أحلى حاجة', 'غنيلي', 'بوسة 😘', 'يلا نسهر شوية'];
+  NOTES.forEach(function (t) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = t;
+    b.addEventListener('click', function () {
+      act('note', { text: t, who: who });
+      floatHeart();
+      toast(who ? 'وصلت لـ' + NAME[other()] : 'اتبعتت. دوس على F أو Z فوق عشان يعرف إنت مين');
+    });
+    $('notes').appendChild(b);
+  });
+
   var SWEET = [
-    'أحلى لحن في الدنيا إنكم سامعين نفس الأغنية في نفس اللحظة',
-    'المسافة مبتفرقش كتير لما القلب سامع نفس الصوت',
-    'كل أغنية بتحلى أكتر لما تتسمع مع حد بتحبه',
-    'النهارده يوم حلو، عشان فيه أغنية جديدة تتسمع سوا',
-    'مفيش أحلى من إن حد يستناك في آخر اليوم عشان تسمعوا مع بعض',
-    'الدنيا بتهدى أول ما تسمعوا نفس اللحن',
-    'اللي بيحب بيسمع بقلبه قبل ودنه',
-    'كل أغنية بينكم حكاية صغيرة بتتكتب',
-    'يا رب دايمًا فيه أغنية تجمعكم وضحكة تكمّل اليوم',
-    'حبكم أحلى من أي ميلودي',
-    'اختاروا أغنية وسيبوا الباقي على القلب',
-    'القرب مش بالمكان، القرب إن الاتنين سامعين نفس الأغنية',
-    'ابتسم، فيه حد سامع نفس الأغنية دلوقتي'
+    'الأغنية الحلوة بتحلى أكتر لما فافي وزوزو يسمعوها سوا',
+    'شغّلوا حاجة تخلي الدنيا تروق',
+    'ودن فافي وودن زوزو على نفس اللحن، وده كفاية',
+    'لو الدنيا زحمة، الغرفة دي هادية وبتاعتكم',
+    'فيه قلبين هنا بيدقوا على نفس الإيقاع',
+    'مهما بعدتوا، السماعة بتقرّب',
+    'ابتسم، حد هنا بيحبك أكتر من كل الأغاني',
+    'ضحكتكم هي الميلودي الحقيقية هنا',
+    'الأغنية دي متخلصش إلا لما تقولوا كفاية',
+    'اللي بيحب مبيملّش من نفس الأغنية',
+    'اطلبوا أغنية، وسيبوا الباقي على الغرفة دي',
+    '{you} هنا بيسمع معاك، يعني مش لوحدك',
+    'قول لـ{you} إنه وحشك، والأغنية هتوصّل الباقي',
+    '{you} بيحب لما تختار أنت الأغنية',
+    'اختار لـ{you} أغنية تخليه يبتسم',
+    '{you} أحلى لما يسمع حاجة معاك',
+    'إنت أحلى ديو عند {you}',
+    'ابعت لـ{you} قلب، مش هيكلفك حاجة',
+    '{you} لسه فاكر أول أغنية سمعتوها سوا',
+    'خلي {you} يغني معاك، حتى لو صوتكم مش حلو'
   ];
   var sweetIdx = Math.floor(Math.random() * SWEET.length);
+  function greet() {
+    var h = new Date().getHours();
+    return h < 5 ? 'لسه سهرانين؟' : h < 12 ? 'صباح الفل' : h < 17 ? 'نهاركم سكر' : h < 22 ? 'مساء الورد' : 'ليلة حلوة';
+  }
   function showSweet() {
+    var pool = SWEET.filter(function (t) { return other() || t.indexOf('{you}') < 0; });
+    var txt = pool[sweetIdx % pool.length].replace(/\{you\}/g, NAME[other()] || '');
     document.querySelectorAll('.sweet').forEach(function (el) {
-      el.textContent = SWEET[sweetIdx];
-      el.classList.remove('in');
-      void el.offsetWidth;
-      el.classList.add('in');
+      el.textContent = '';
+      var b = document.createElement('b'); b.textContent = greet();
+      var s = document.createElement('span'); s.textContent = txt;
+      el.appendChild(b); el.appendChild(s);
+      el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
     });
   }
   document.querySelectorAll('.sweet').forEach(function (el) {
-    el.addEventListener('click', function () { sweetIdx = (sweetIdx + 1) % SWEET.length; showSweet(); });
+    el.addEventListener('click', function () { sweetIdx++; showSweet(); });
   });
   showSweet();
+  paintDuo();
 
   if (room.length >= 3) $('gate').hidden = false;
   else $('home').hidden = false;
