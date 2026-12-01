@@ -167,6 +167,23 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
 .notes button { white-space: nowrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; font-size: 14px; }
 .notes button:active { background: var(--rose); color: #2a0d18; }
 .sweet b { display: block; color: var(--rose); font-size: 13px; font-weight: 800; margin-bottom: 2px; }
+
+.chat-card { padding: 12px; }
+.chat-log { height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px; scroll-behavior: smooth; }
+.empty-c { margin: auto; color: var(--muted); text-align: center; padding: 12px; }
+.msg { max-width: 82%; align-self: flex-start; background: var(--surface-2); border-radius: 14px 14px 14px 4px; padding: 8px 12px; animation: fadeUp .3s ease-out both; }
+.msg.mine { align-self: flex-end; background: linear-gradient(135deg, #ff8aa8, #e0476f); color: #2a0d18; border-radius: 14px 14px 4px 14px; }
+.msg .who { font-size: 11px; opacity: .75; font-weight: 800; }
+.msg .txt { overflow-wrap: anywhere; }
+.msg button { margin-top: 6px; background: rgba(0,0,0,.28); border: 0; border-radius: 10px; padding: 4px 10px; font-size: 13px; color: inherit; }
+.typing { font-size: 13px; color: var(--rose); padding: 2px 6px; }
+.chat-form { display: flex; gap: 8px; margin-top: 8px; }
+.chat-form input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-family: inherit; font-size: 16px; }
+.chat-form button { background: var(--rose); color: #2a0d18; border: 0; border-radius: 12px; padding: 0 18px; font-weight: 800; }
+.bubbles { position: absolute; inset: auto 8px 8px 8px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; pointer-events: none; z-index: 3; }
+.bub { max-width: 85%; background: rgba(22,17,29,.8); backdrop-filter: blur(4px); border: 1px solid rgba(255,122,156,.35); border-radius: 14px; padding: 5px 11px; font-size: 14px; animation: fadeUp .35s ease-out both; transition: opacity .6s; overflow-wrap: anywhere; }
+.bub b { color: var(--rose); font-size: 12px; margin-inline-end: 6px; }
+.msg.ai { background: linear-gradient(135deg, #3b2a63, #2b2237); border: 1px solid #6b4fb3; }
 </style>
 </head>
 <body>
@@ -208,6 +225,7 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
       <div class="stage">
         <div id="player"></div>
         <div id="empty" class="empty">ضيفوا أغنية من تحت عشان تبدأوا.</div>
+        <div id="bubbles" class="bubbles"></div>
         <div id="hint" class="hint" hidden><button id="tap" class="primary">اضغط عشان تسمع معاها</button></div>
       </div>
 
@@ -237,6 +255,17 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
       <div class="card lyrics-card">
         <h2>الكلمات والترجمة</h2>
         <div id="lyrics" class="lyrics-box"><div class="status">الكلمات هتظهر هنا لما تشغلوا أغنية.</div></div>
+      </div>
+
+      <div class="card chat-card">
+        <h2>الشات</h2>
+        <p class="muted" style="font-size:13px;margin:-4px 4px 8px">اكتب <b>:</b> قبل الكلام عشان المساعد ينفّذ، مثلًا: ضيف أغنية كذا</p>
+        <div id="chatLog" class="chat-log"><div class="empty-c" id="chatEmpty">اكتبوا هنا، والكلام هيظهر على الشاشة عند الاتنين.</div></div>
+        <div id="typing" class="typing" hidden></div>
+        <form id="chatForm" class="chat-form">
+          <input id="chatIn" maxlength="300" autocomplete="off" dir="auto" placeholder="اكتب رسالة، أو : ضيف أغنية كذا">
+          <button type="submit">ابعت</button>
+        </form>
       </div>
 
       <form id="addForm" class="add">
@@ -585,6 +614,17 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
       burst();
       toast((NAME[d.who] ? NAME[d.who] + ': ' : '') + d.text);
     });
+    es.addEventListener('chat', function (e) { addChat(JSON.parse(e.data), true); });
+    es.addEventListener('chatlog', function (e) { JSON.parse(e.data).forEach(function (m) { addChat(m, false); }); });
+    es.addEventListener('typing', function (e) {
+      var d = JSON.parse(e.data);
+      if (d.by === me) return;
+      var t = $('typing');
+      t.textContent = (NAME[d.who] || 'التاني') + ' بيكتب...';
+      t.hidden = false;
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(function () { t.hidden = true; }, 2500);
+    });
     es.onerror = function () {
       online = 0;
       paintDuo();
@@ -705,7 +745,7 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
     }
   });
 
-  var NAME = { fafy: 'فافي', zozo: 'زوزو' };
+  var NAME = { fafy: 'فافي', zozo: 'زوزو', ai: '✨ المساعد' };
   var who = '';
   try { who = localStorage.getItem('who') || ''; } catch (e) {}
   var online = 0;
@@ -725,6 +765,63 @@ body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transp
     });
   });
   function burst() { for (var i = 0; i < 6; i++) setTimeout(floatHeart, i * 170); }
+
+  var chatSeen = {};
+  var typingTimer = null;
+  var lastTyping = 0;
+  function bubble(m) {
+    var box = $('bubbles');
+    var d = document.createElement('div');
+    d.className = 'bub';
+    if (NAME[m.who]) { var b = document.createElement('b'); b.textContent = NAME[m.who]; d.appendChild(b); }
+    var s = document.createElement('span');
+    s.dir = 'auto'; s.textContent = m.text;
+    d.appendChild(s);
+    box.appendChild(d);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(function () { d.style.opacity = 0; setTimeout(function () { d.remove(); }, 650); }, 7000);
+  }
+  function addChat(m, live) {
+    if (chatSeen[m.id]) return;
+    chatSeen[m.id] = 1;
+    var log = $('chatLog');
+    if ($('chatEmpty')) $('chatEmpty').remove();
+    var row = document.createElement('div');
+    row.className = 'msg' + (m.by === me ? ' mine' : '') + (m.who === 'ai' ? ' ai' : '');
+    if (NAME[m.who]) { var w = document.createElement('div'); w.className = 'who'; w.textContent = NAME[m.who]; row.appendChild(w); }
+    var t = document.createElement('div');
+    t.className = 'txt'; t.dir = 'auto'; t.textContent = m.text;
+    row.appendChild(t);
+    var ids = parseAll(m.text);
+    if (ids.length) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = ids.length > 1 ? 'ضيف ' + ids.length + ' أغاني للبلاي ليست' : 'ضيف للبلاي ليست';
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        var p = Promise.resolve();
+        ids.forEach(function (id) {
+          p = p.then(function () { return fetchTitle(id); })
+               .then(function (title) { return act('queue_add', { videoId: id, title: title }); });
+        });
+        toast('اتضافت');
+      });
+      row.appendChild(btn);
+    }
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+    if (live) bubble(m);
+  }
+  $('chatForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var t = $('chatIn').value.trim();
+    if (!t) return;
+    $('chatIn').value = '';
+    act('chat', { text: t, who: who });
+  });
+  $('chatIn').addEventListener('input', function () {
+    if (Date.now() - lastTyping > 2000) { lastTyping = Date.now(); act('typing', { who: who }); }
+  });
 
   var NOTES = ['وحشتني 🥺', 'بحبك', 'نفس الأغنية تاني؟', 'تعالى نرقص 💃', 'ضحكتك أحلى حاجة', 'غنيلي', 'بوسة 😘', 'يلا نسهر شوية'];
   NOTES.forEach(function (t) {
