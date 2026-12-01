@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16111d">
-<title>أغانينا</title>
+<title>fafy and zozo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&family=Pacifico&display=swap" rel="stylesheet">
 <style>
 :root {
   --bg: #16111d;
@@ -127,6 +127,29 @@ li button.go { color: var(--rose); font-weight: 600; }
 .float-heart { position: fixed; bottom: 90px; width: 30px; height: 30px; color: var(--rose); pointer-events: none; z-index: 20; animation: rise 2.2s ease-out forwards; }
 @keyframes rise { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-260px) scale(1.2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .float-heart { animation-duration: .01s; } }
+
+body { background-image: radial-gradient(ellipse at 15% -10%, #4a2250 0%, transparent 55%), radial-gradient(ellipse at 95% 35%, #2a1740 0%, transparent 50%); background-attachment: fixed; }
+.brand { display: flex; flex-direction: column; line-height: 1.1; }
+.brand .names { direction: ltr; text-align: start; font-family: "Pacifico", cursive; font-size: 30px; line-height: 1.5;
+  background: linear-gradient(90deg, #ffa3ba, #ff7a9c 55%, #ffc4a8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.brand .names em { font-style: normal; font-size: .62em; opacity: .85; }
+.brand small { font-size: 12px; color: var(--muted); letter-spacing: .12em; }
+.sweet { text-align: center; color: #ffd3de; font-size: 15px; padding: 10px 14px; border-radius: 14px; cursor: pointer;
+  background: rgba(255,122,156,.08); border: 1px solid rgba(255,122,156,.2); }
+.intro .sweet { max-width: none; }
+.sweet.in { animation: fadeUp .7s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.stage { box-shadow: 0 14px 44px rgba(224,71,111,.2); }
+.round.big { box-shadow: 0 8px 28px rgba(255,122,156,.45); }
+.card, .lyrics-card { background: linear-gradient(180deg, var(--surface), #1c1626); }
+.ly.now .en { font-size: 17px; }
+.add textarea { flex: 1; min-width: 0; resize: none; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 14px; font-family: inherit; font-size: 15px; direction: ltr; text-align: left; }
+.add textarea::placeholder { color: var(--muted); direction: rtl; text-align: right; }
+.qhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.qhead h2 { margin: 0; }
+.qhead button { background: none; border: 0; color: var(--muted); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .sweet.in { animation: none; } }
 </style>
 </head>
 <body>
@@ -141,14 +164,16 @@ li button.go { color: var(--rose); font-weight: 600; }
 
   <section id="home" class="intro" hidden>
     <svg class="big-heart"><use href="#i-heart"/></svg>
-    <h1>أغا<span>نينا</span></h1>
+    <div class="brand"><span class="names">fafy <em>and</em> zozo</span><small>أغانينا</small></div>
+    <p class="sweet"></p>
     <p class="muted">غرفة صغيرة نسمع فيها نفس الأغنية في نفس اللحظة، مهما كنا بعيد. أي حد يدوس تشغيل أو إيقاف، يحصل عند التاني.</p>
     <button id="create" class="primary">ابدأ غرفة جديدة</button>
   </section>
 
   <section id="gate" class="intro" hidden>
     <svg class="big-heart"><use href="#i-heart"/></svg>
-    <h1>أغا<span>نينا</span></h1>
+    <div class="brand"><span class="names">fafy <em>and</em> zozo</span><small>أغانينا</small></div>
+    <p class="sweet"></p>
     <p class="muted">فيه حد مستنيك في الغرفة. دوس عشان تدخل وتسمعوا مع بعض.</p>
     <button id="enter" class="primary">ادخل الغرفة</button>
   </section>
@@ -156,9 +181,11 @@ li button.go { color: var(--rose); font-weight: 600; }
   <section id="app" hidden>
     <div class="wrap">
       <header class="top">
-        <h1>أغا<span>نينا</span></h1>
+        <div class="brand"><span class="names">fafy <em>and</em> zozo</span><small>أغانينا</small></div>
         <div class="presence"><span id="dot" class="dot"></span><span id="presenceText">بيتصل...</span></div>
       </header>
+
+      <p class="sweet"></p>
 
       <div class="stage">
         <div id="player"></div>
@@ -193,12 +220,12 @@ li button.go { color: var(--rose); font-weight: 600; }
       </div>
 
       <form id="addForm" class="add">
-        <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="الزق لينك أغنية من يوتيوب">
+        <textarea id="link" rows="2" autocomplete="off" placeholder="الزق لينك أو كذا لينك (واحد في كل سطر) وهيتضافوا للبلاي ليست"></textarea>
         <button type="submit">ضيف</button>
       </form>
 
       <div class="card" id="queueCard" hidden>
-        <h2>الأغاني الجاية</h2>
+        <div class="qhead"><h2 id="qTitle">البلاي ليست</h2><button id="clearQ" type="button">امسح الكل</button></div>
         <ul id="queue"></ul>
       </div>
 
@@ -320,6 +347,49 @@ li button.go { color: var(--rose); font-weight: 600; }
     lyricIdx = -1;
   }
 
+  var lastTr = 0;
+  function setAr(i, text) {
+    var row = lyricEls[i];
+    if (!row || !text) return;
+    var ar = row.querySelector('.ar');
+    if (!ar) { ar = document.createElement('div'); ar.className = 'ar'; row.appendChild(ar); }
+    ar.textContent = text;
+    if (lyricLines[i]) lyricLines[i].ar = text;
+  }
+  function gtx(q) {
+    return fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (j) { return j[0].map(function (s) { return s[0]; }).join(''); });
+  }
+  function clientTranslate(videoId) {
+    var chunks = [], cur = [], size = 0;
+    lyricLines.forEach(function (l, i) {
+      if (l.ar) return;
+      var n = l.en.length + 1;
+      if (cur.length && size + n > 700) { chunks.push(cur); cur = []; size = 0; }
+      cur.push(i); size += n;
+    });
+    if (cur.length) chunks.push(cur);
+    var p = Promise.resolve();
+    chunks.forEach(function (ch) {
+      p = p.then(function () {
+        if (lyricsFor !== videoId) return;
+        return gtx(ch.map(function (i) { return lyricLines[i].en; }).join('\n')).then(function (txt) {
+          var out = txt.replace(/\n+$/, '').split('\n');
+          if (out.length === ch.length) { ch.forEach(function (i, k) { setAr(i, out[k].trim()); }); return; }
+          var q = Promise.resolve();
+          ch.forEach(function (i) {
+            q = q.then(function () {
+              if (lyricsFor !== videoId) return;
+              return gtx(lyricLines[i].en).then(function (t) { setAr(i, t.trim()); }).catch(function () {});
+            });
+          });
+          return q;
+        }).catch(function () {});
+      });
+    });
+  }
+
   function loadLyrics(videoId, title, dur) {
     lyricsFor = videoId;
     lyricsStatus('بندوّر على الكلمات...');
@@ -348,6 +418,7 @@ li button.go { color: var(--rose); font-weight: 600; }
         box.appendChild(row);
         return row;
       });
+      if (!r.arabic && !r.translated) clientTranslate(videoId);
     }).catch(function () {
       if (lyricsFor === videoId) lyricsStatus('حصلت مشكلة وإحنا بنجيب الكلمات.');
     });
@@ -454,6 +525,7 @@ li button.go { color: var(--rose); font-weight: 600; }
       ul.appendChild(li);
     });
     $('queueCard').hidden = st.queue.length === 0;
+    $('qTitle').textContent = 'البلاي ليست · ' + st.queue.length;
   }
 
   function floatHeart() {
@@ -566,15 +638,27 @@ li button.go { color: var(--rose); font-weight: 600; }
     if (st && st.videoId) act('seek', { position: Number(sk.value) });
   });
 
+  function parseAll(text) {
+    var seen = {}, ids = [];
+    (text || '').split(/[\s,]+/).forEach(function (tok) {
+      var id = parseVideoId(tok);
+      if (id && !seen[id]) { seen[id] = 1; ids.push(id); }
+    });
+    return ids;
+  }
   $('addForm').addEventListener('submit', function (ev) {
     ev.preventDefault();
-    var id = parseVideoId($('link').value);
-    if (!id) { toast('اللينك مش واضح. الزق لينك من يوتيوب.'); return; }
+    var ids = parseAll($('link').value);
+    if (!ids.length) { toast('اللينك مش واضح. الزق لينك من يوتيوب.'); return; }
     $('link').value = '';
-    fetchTitle(id).then(function (title) {
-      act('queue_add', { videoId: id, title: title });
+    toast(ids.length > 1 ? 'بنضيف ' + ids.length + ' أغاني...' : 'بنضيف الأغنية...');
+    var p = Promise.resolve();
+    ids.forEach(function (id) {
+      p = p.then(function () { return fetchTitle(id); })
+           .then(function (title) { return act('queue_add', { videoId: id, title: title }); });
     });
   });
+  $('clearQ').addEventListener('click', function () { act('clear'); });
 
   $('copy').addEventListener('click', function () {
     var input = $('shareLink');
@@ -587,6 +671,35 @@ li button.go { color: var(--rose); font-weight: 600; }
       toast('حدد اللينك وانسخه بإيدك');
     }
   });
+
+  var SWEET = [
+    'أحلى لحن في الدنيا إنكم سامعين نفس الأغنية في نفس اللحظة',
+    'المسافة مبتفرقش كتير لما القلب سامع نفس الصوت',
+    'كل أغنية بتحلى أكتر لما تتسمع مع حد بتحبه',
+    'النهارده يوم حلو، عشان فيه أغنية جديدة تتسمع سوا',
+    'مفيش أحلى من إن حد يستناك في آخر اليوم عشان تسمعوا مع بعض',
+    'الدنيا بتهدى أول ما تسمعوا نفس اللحن',
+    'اللي بيحب بيسمع بقلبه قبل ودنه',
+    'كل أغنية بينكم حكاية صغيرة بتتكتب',
+    'يا رب دايمًا فيه أغنية تجمعكم وضحكة تكمّل اليوم',
+    'حبكم أحلى من أي ميلودي',
+    'اختاروا أغنية وسيبوا الباقي على القلب',
+    'القرب مش بالمكان، القرب إن الاتنين سامعين نفس الأغنية',
+    'ابتسم، فيه حد سامع نفس الأغنية دلوقتي'
+  ];
+  var sweetIdx = Math.floor(Math.random() * SWEET.length);
+  function showSweet() {
+    document.querySelectorAll('.sweet').forEach(function (el) {
+      el.textContent = SWEET[sweetIdx];
+      el.classList.remove('in');
+      void el.offsetWidth;
+      el.classList.add('in');
+    });
+  }
+  document.querySelectorAll('.sweet').forEach(function (el) {
+    el.addEventListener('click', function () { sweetIdx = (sweetIdx + 1) % SWEET.length; showSweet(); });
+  });
+  showSweet();
 
   if (room.length >= 3) $('gate').hidden = false;
   else $('home').hidden = false;
