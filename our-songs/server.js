@@ -91,6 +91,8 @@ function handleAction(room, body, clientId) {
     const i = room.queue.findIndex(q => q.uid === body.uid);
     if (i < 0) return;
     loadVideo(room, room.queue.splice(i, 1)[0]);
+  } else if (body.type === 'clear') {
+    room.queue = [];
   } else if (body.type === 'remove') {
     room.queue = room.queue.filter(q => q.uid !== body.uid);
   } else if (body.type === 'play') {
@@ -216,7 +218,8 @@ async function translateOne(line) {
   } catch (e) {}
   try {
     const j = await getJson(MYMEMORY_URL + '?langpair=en|ar&q=' + encodeURIComponent(line.slice(0, 400)));
-    return (j.responseData && j.responseData.translatedText) || '';
+    const t = (j.responseData && j.responseData.translatedText) || '';
+    return /MYMEMORY WARNING|QUERY LENGTH|INVALID/i.test(t) ? '' : t;
   } catch (e) {
     return '';
   }
@@ -226,7 +229,8 @@ async function translateLines(lines) {
   const texts = lines.map(l => l.en);
   const result = new Array(texts.length).fill('');
   let i = 0;
-  while (i < texts.length) {
+  let fails = 0;
+  while (i < texts.length && fails < 3) {
     let j = i;
     let size = 0;
     while (j < texts.length && size + texts[j].length < 800) { size += texts[j].length + 1; j++; }
@@ -236,8 +240,12 @@ async function translateLines(lines) {
     try { got = await translateChunk(chunk); } catch (e) {}
     if (got) {
       got.forEach((s, k) => { result[i + k] = s; });
+      fails = 0;
     } else {
-      for (let k = 0; k < chunk.length; k++) result[i + k] = await translateOne(chunk[k]);
+      for (let k = 0; k < chunk.length && fails < 3; k++) {
+        const r = await translateOne(chunk[k]);
+        if (r) { result[i + k] = r; fails = 0; } else fails++;
+      }
     }
     i = j;
   }
@@ -255,18 +263,22 @@ async function buildLyrics(title, dur) {
   const found = await findLyrics(title, dur);
   if (!found || !found.lines.length) return { found: false };
   const lines = found.lines.slice(0, 250);
-  if (!mostlyArabic(lines)) {
+  const arabic = mostlyArabic(lines);
+  let translated = arabic;
+  if (!arabic) {
     const ar = await translateLines(lines);
     lines.forEach((l, k) => { l.ar = ar[k] || ''; });
+    translated = ar.filter(Boolean).length >= lines.length * 0.6;
   }
-  return { found: true, synced: found.synced, lines };
+  return { found: true, synced: found.synced, lines, arabic, translated };
 }
 
 function getLyrics(id, title, dur) {
-  if (lyricsCache.has(id)) return Promise.resolve(lyricsCache.get(id));
+  const hit = lyricsCache.get(id);
+  if (hit && hit.exp > Date.now()) return Promise.resolve(hit.r);
   if (lyricsPending.has(id)) return lyricsPending.get(id);
   const p = buildLyrics(title, dur).then(r => {
-    if (r.found) lyricsCache.set(id, r);
+    if (r.found) lyricsCache.set(id, { r, exp: Date.now() + (r.translated ? 7 * 24 * 3600e3 : 5 * 60e3) });
     lyricsPending.delete(id);
     return r;
   }, () => {
