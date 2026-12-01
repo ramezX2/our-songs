@@ -164,22 +164,36 @@ function ytSearch(q) {
   }).catch(() => null);
 }
 
+let goodModel = '';
+async function claudeCall(system, user, maxTokens, timeoutMs) {
+  const models = goodModel ? [goodModel] : [AI_MODEL, 'claude-haiku-4-5', 'claude-sonnet-4-6'];
+  let lastErr = '';
+  for (const model of models) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.content) {
+      goodModel = model;
+      return j.content.map(c => c.text || '').join('');
+    }
+    const msg = JSON.stringify(j.error || j).slice(0, 250);
+    lastErr = 'http ' + r.status + ' (' + model + ') ' + msg;
+    if (r.status !== 404 && !/model/i.test(msg)) break;
+  }
+  console.error('claude error:', lastErr);
+  throw new Error(lastErr);
+}
+
 async function translateClaude(texts) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({
-      model: AI_MODEL,
-      max_tokens: 8000,
-      system: 'ترجم كل سطر من كلمات أغنية إنجليزي إلى عربية طبيعية تحافظ على المعنى والإحساس. رد بمصفوفة JSON فقط، بنفس عدد العناصر ونفس الترتيب، بدون أي كلام قبلها أو بعدها.',
-      messages: [{ role: 'user', content: JSON.stringify(texts) }]
-    }),
-    signal: AbortSignal.timeout(45000)
-  });
-  const j = await r.json();
-  const t = (j.content || []).map(c => c.text || '').join('');
+  const t = await claudeCall(
+    'ترجم كل سطر من كلمات أغنية إنجليزي إلى عربية طبيعية تحافظ على المعنى والإحساس. رد بمصفوفة JSON فقط، بنفس عدد العناصر ونفس الترتيب، بدون أي كلام قبلها أو بعدها.',
+    JSON.stringify(texts), 8000, 45000);
   const arr = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
-  if (!Array.isArray(arr) || arr.length !== texts.length) throw new Error('bad translation');
+  if (!Array.isArray(arr) || arr.length !== texts.length) throw new Error('bad translation length');
   return arr.map(x => String(x || '').trim());
 }
 
@@ -201,14 +215,7 @@ async function aiInterpret(cmd, room) {
   if (AI_KEY) {
     try {
       const sys = 'أنت مساعد داخل غرفة موسيقى لشخصين اسمهم فافي وزوزو، بتتحكم في مشغل يوتيوب مشترك. رد بـ JSON فقط، بدون أي كلام قبله أو بعده، بالشكل: {"action":"add|play_now|next|pause|resume|chat","query":"اسم الأغنية والفنان للبحث في يوتيوب","reply":"رد قصير ودافي بالعامية المصرية"}. add يعني ضيف للبلاي ليست، play_now يعني شغلها فورًا، chat يعني كلام عادي من غير تحكم. الأغنية الشغالة حاليًا: ' + (room.state.title || 'مفيش');
-      const r = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: AI_MODEL, max_tokens: 300, system: sys, messages: [{ role: 'user', content: cmd }] }),
-        signal: AbortSignal.timeout(15000)
-      });
-      const j = await r.json();
-      const txt = (j.content || []).map(c => c.text || '').join('');
+      const txt = await claudeCall(sys, cmd, 300, 15000);
       const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
       if (o && o.action) return o;
     } catch (e) {}
