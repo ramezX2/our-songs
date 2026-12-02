@@ -189,9 +189,28 @@ async function claudeCall(system, user, maxTokens, timeoutMs) {
   throw new Error(lastErr);
 }
 
+async function geminiModels() {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+    headers: { 'x-goog-api-key': GEMINI_KEY },
+    signal: AbortSignal.timeout(10000)
+  });
+  const j = await r.json();
+  return (j.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/i.test(m.name) &&
+      !/image|tts|live|audio|embed|robotics|computer|native|thinking/i.test(m.name))
+    .map(m => m.name.replace(/^models\//, ''))
+    .sort()
+    .reverse();
+}
+
 let goodGemini = '';
 async function geminiCall(system, user, maxTokens, timeoutMs) {
-  const models = goodGemini ? [goodGemini] : [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'].filter(Boolean);
+  let models = goodGemini ? [goodGemini] : [process.env.GEMINI_MODEL];
+  if (!goodGemini) {
+    try { models = models.concat((await geminiModels()).slice(0, 5)); } catch (e) {}
+    if (models.filter(Boolean).length < 2) models = models.concat(['gemini-2.5-flash', 'gemini-2.0-flash']);
+    models = models.filter(Boolean);
+  }
   let lastErr = '';
   for (const model of models) {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
@@ -210,9 +229,9 @@ async function geminiCall(system, user, maxTokens, timeoutMs) {
       goodGemini = model;
       return parts.map(p => p.text || '').join('');
     }
-    const msg = JSON.stringify(j.error || j).slice(0, 250);
-    lastErr = 'http ' + r.status + ' (' + model + ') ' + msg;
-    if (r.status !== 404 && !/model/i.test(msg)) break;
+    const msg = JSON.stringify(j.error || j).slice(0, 150);
+    lastErr += (lastErr ? ' | ' : '') + 'http ' + r.status + ' (' + model + ') ' + msg;
+    if (r.status !== 404 && r.status !== 429 && !/model/i.test(msg)) break;
   }
   console.error('gemini error:', lastErr);
   throw new Error(lastErr);
@@ -498,10 +517,11 @@ const server = http.createServer((req, res) => {
       wrap(getJson(MYMEMORY_URL + '?langpair=en|ar&q=hello').then(j => j.responseData && j.responseData.translatedText)),
       AI_KEY ? wrap(claudeCall('Reply with: ok', 'hi', 20, 15000)) : 'no key',
       GEMINI_KEY ? wrap(geminiCall('Reply with: ok', 'hi', 50, 15000)) : 'no key',
-      AI_KEY || GEMINI_KEY ? wrap(translateClaude(['hello world', 'good night'])) : 'no key'
+      AI_KEY || GEMINI_KEY ? wrap(translateClaude(['hello world', 'good night'])) : 'no key',
+      GEMINI_KEY ? wrap(geminiModels()) : 'no key'
     ]).then(a => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ google: a[0], mymemory: a[1], claude: a[2], gemini: a[3], translate: a[4] }, null, 2));
+      res.end(JSON.stringify({ google: a[0], mymemory: a[1], claude: a[2], gemini: a[3], translate: a[4], geminiModels: a[5] }, null, 2));
     });
     return;
   }
