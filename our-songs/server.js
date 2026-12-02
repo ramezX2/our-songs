@@ -146,6 +146,7 @@ function postChat(room, m) {
 
 const AI_KEY = process.env.ANTHROPIC_API_KEY || '';
 const AI_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
+const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 
 function ytSearch(q) {
   return fetch('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), {
@@ -188,8 +189,44 @@ async function claudeCall(system, user, maxTokens, timeoutMs) {
   throw new Error(lastErr);
 }
 
+let goodGemini = '';
+async function geminiCall(system, user, maxTokens, timeoutMs) {
+  const models = goodGemini ? [goodGemini] : [process.env.GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'].filter(Boolean);
+  let lastErr = '';
+  for (const model of models) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig: { maxOutputTokens: maxTokens }
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const j = await r.json().catch(() => ({}));
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts;
+    if (r.ok && parts) {
+      goodGemini = model;
+      return parts.map(p => p.text || '').join('');
+    }
+    const msg = JSON.stringify(j.error || j).slice(0, 250);
+    lastErr = 'http ' + r.status + ' (' + model + ') ' + msg;
+    if (r.status !== 404 && !/model/i.test(msg)) break;
+  }
+  console.error('gemini error:', lastErr);
+  throw new Error(lastErr);
+}
+
+async function llmCall(system, user, maxTokens, timeoutMs) {
+  let err;
+  if (AI_KEY) { try { return await claudeCall(system, user, maxTokens, timeoutMs); } catch (e) { err = e; } }
+  if (GEMINI_KEY) { try { return await geminiCall(system, user, maxTokens, timeoutMs); } catch (e) { err = e; } }
+  throw err || new Error('no llm key');
+}
+
 async function translateClaude(texts) {
-  const t = await claudeCall(
+  const t = await llmCall(
     'ترجم كل سطر من كلمات أغنية إنجليزي إلى عربية طبيعية تحافظ على المعنى والإحساس. رد بمصفوفة JSON فقط، بنفس عدد العناصر ونفس الترتيب، بدون أي كلام قبلها أو بعدها.',
     JSON.stringify(texts), 8000, 45000);
   const arr = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
@@ -212,10 +249,10 @@ function ruleBased(cmd) {
 }
 
 async function aiInterpret(cmd, room) {
-  if (AI_KEY) {
+  if (AI_KEY || GEMINI_KEY) {
     try {
       const sys = 'أنت مساعد داخل غرفة موسيقى لشخصين اسمهم فافي وزوزو، بتتحكم في مشغل يوتيوب مشترك. رد بـ JSON فقط، بدون أي كلام قبله أو بعده، بالشكل: {"action":"add|play_now|next|pause|resume|chat","query":"اسم الأغنية والفنان للبحث في يوتيوب","reply":"رد قصير ودافي بالعامية المصرية"}. add يعني ضيف للبلاي ليست، play_now يعني شغلها فورًا، chat يعني كلام عادي من غير تحكم. الأغنية الشغالة حاليًا: ' + (room.state.title || 'مفيش');
-      const txt = await claudeCall(sys, cmd, 300, 15000);
+      const txt = await llmCall(sys, cmd, 300, 15000);
       const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
       if (o && o.action) return o;
     } catch (e) {}
@@ -367,7 +404,7 @@ async function translateOne(line) {
 
 async function translateLines(lines) {
   const texts = lines.map(l => l.en);
-  if (AI_KEY) {
+  if (AI_KEY || GEMINI_KEY) {
     try { return await translateClaude(texts); } catch (e) {}
   }
   const result = new Array(texts.length).fill('');
@@ -459,10 +496,12 @@ const server = http.createServer((req, res) => {
     Promise.all([
       wrap(translateChunk(['hello world', 'good night'])),
       wrap(getJson(MYMEMORY_URL + '?langpair=en|ar&q=hello').then(j => j.responseData && j.responseData.translatedText)),
-      AI_KEY ? wrap(translateClaude(['hello world', 'good night'])) : Promise.resolve('no api key')
+      AI_KEY ? wrap(claudeCall('Reply with: ok', 'hi', 20, 15000)) : 'no key',
+      GEMINI_KEY ? wrap(geminiCall('Reply with: ok', 'hi', 50, 15000)) : 'no key',
+      AI_KEY || GEMINI_KEY ? wrap(translateClaude(['hello world', 'good night'])) : 'no key'
     ]).then(a => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ google: a[0], mymemory: a[1], claude: a[2] }, null, 2));
+      res.end(JSON.stringify({ google: a[0], mymemory: a[1], claude: a[2], gemini: a[3], translate: a[4] }, null, 2));
     });
     return;
   }
